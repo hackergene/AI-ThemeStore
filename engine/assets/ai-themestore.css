@@ -872,8 +872,9 @@ html.ai-themestore[data-themestore-background="full"]
 }
 
 /* Codex 26.803 moved Files, Side chat, Browser and Terminal into an
-   independent right panel. Continue the wallpaper and mirror the sidebar's
-   divider instead of leaving an opaque native strip. */
+   independent right panel. Codex 26.818 renamed its nested full-size surface
+   token to bg-surface. Clear both generations so the wallpaper remains
+   continuous and mirror the sidebar divider. */
 html.ai-themestore[data-themestore-background="full"]
   aside.ai-themestore-tool-pane {
   background: color-mix(in srgb, var(--ds-panel) var(--ds-sidebar-surface-mix), transparent) !important;
@@ -883,14 +884,17 @@ html.ai-themestore[data-themestore-background="full"]
 
 html.ai-themestore[data-themestore-background="full"]
   aside.ai-themestore-tool-pane
-  [class~="bg-token-main-surface-primary"] {
+  :is([class~="bg-token-main-surface-primary"], [class~="bg-surface"]) {
   background-color: transparent !important;
   background-image: none !important;
 }
 
 html.ai-themestore[data-themestore-background="full"]
   aside.ai-themestore-tool-pane
-  [class~="border-l"][class~="border-token-border-default"] {
+  :is(
+    [class~="border-l"][class~="border-token-border-default"],
+    [class~="border-l"][class~="border-default"]
+  ) {
   border-left: 0 !important;
 }
 

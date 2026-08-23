@@ -70,6 +70,21 @@ fi
   printf 'Live verification must reject the modern Home top spacer regression.\n' >&2
   exit 1
 }
+/usr/bin/grep -F -q '[class~="bg-surface"]' \
+  "$ROOT/engine/assets/ai-themestore.css" || {
+  printf 'Right panel coverage must neutralize the Codex 26.818 native surface token.\n' >&2
+  exit 1
+}
+/usr/bin/grep -F -q "'.bg-token-main-surface-primary, .bg-surface'" \
+  "$ROOT/engine/scripts/injector.mjs" || {
+  printf 'Live verification must inspect legacy and Codex 26.818 right-panel surfaces.\n' >&2
+  exit 1
+}
+/usr/bin/grep -F -q '[class~="border-l"][class~="border-default"]' \
+  "$ROOT/engine/assets/ai-themestore.css" || {
+  printf 'Right panel coverage must remove the Codex 26.818 native divider.\n' >&2
+  exit 1
+}
 
 "$NODE" -e '
   const fs = require("node:fs");

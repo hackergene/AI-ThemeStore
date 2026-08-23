@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4 — 2026-08-23
+
+- Added Codex 26.818 compatibility for the renamed `bg-surface` layers inside
+  Files, Review, and document preview panels.
+- Removed the full-height native black surface and duplicate divider from the
+  right panel while preserving the themed glass treatment.
+- Extended live verification to check both legacy and current right-panel
+  surface tokens and reject regressions in native divider coverage.
+
 ## 0.1.3 — 2026-08-17
 
 - Removed the global tiled dot overlay that had become unusually prominent on

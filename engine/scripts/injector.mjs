@@ -708,14 +708,17 @@ async function verifySession(session, expected = null) {
     const toolPaneNode = ${TOOL_PANE_RESOLVER_EXPRESSION};
     const toolPane = box(toolPaneNode);
     const toolPaneNativeSurfaces = toolPaneNode
-      ? [...toolPaneNode.querySelectorAll('.bg-token-main-surface-primary')]
+      ? [...toolPaneNode.querySelectorAll(
+        '.bg-token-main-surface-primary, .bg-surface',
+      )]
       : [];
     const toolPaneNativeSurfacesClear = toolPaneNativeSurfaces.every((node) => {
       const style = getComputedStyle(node);
       return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none';
     });
     const toolPaneNativeDivider = toolPaneNode?.querySelector(
-      '[class~="border-l"][class~="border-token-border-default"]',
+      '[class~="border-l"][class~="border-token-border-default"], ' +
+      '[class~="border-l"][class~="border-default"]',
     ) ?? null;
     const toolPaneStyle = toolPaneNode ? getComputedStyle(toolPaneNode) : null;
     const toolPaneDividerStyle = toolPaneNativeDivider
