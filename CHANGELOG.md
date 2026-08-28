@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.5 — 2026-08-28
+
+- Fixed an issue where themes could disappear after updating to the latest
+  Codex. Your current theme now applies automatically and stays active.
+- Improved page recognition so the theme does not affect sign-in, purchase, or
+  web preview pages.
+- Verified the theme background, sidebar, and composer on both New Chat and
+  active task pages.
+
 ## 0.1.4 — 2026-08-23
 
 - Added Codex 26.818 compatibility for the renamed `bg-surface` layers inside

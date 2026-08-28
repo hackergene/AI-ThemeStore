@@ -1,5 +1,6 @@
 export function probeCodexShellDocument(documentRef, locationRef) {
-  const canonicalShell = documentRef.title === "Codex" &&
+  const canonicalTitle = documentRef.title === "Codex" || documentRef.title === "ChatGPT";
+  const canonicalShell = canonicalTitle &&
     locationRef.protocol === "app:" &&
     locationRef.host === "-" &&
     locationRef.pathname === "/index.html";

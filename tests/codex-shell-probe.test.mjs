@@ -57,6 +57,15 @@ const expandedModern = probeCodexShellDocument(fakeDocument({
 }), canonicalLocation);
 assert.equal(expandedModern.codex, true, "expanded modern Codex shell must pass");
 
+const renamedChatGptShell = probeCodexShellDocument(fakeDocument({
+  shell: true,
+  sidebar: true,
+  composer: true,
+  main: false,
+}, "ChatGPT"), canonicalLocation);
+assert.equal(renamedChatGptShell.codex, true,
+  "Codex 26.820 ChatGPT-titled shell must pass the structural probe");
+
 const collapsedModern = probeCodexShellDocument(fakeDocument({
   shell: true,
   sidebar: false,
@@ -101,6 +110,15 @@ const genericAppPage = probeCodexShellDocument(fakeDocument({
   main: true,
 }), canonicalLocation);
 assert.equal(genericAppPage.codex, false, "generic app main page must remain rejected");
+
+const genericChatGptPage = probeCodexShellDocument(fakeDocument({
+  shell: true,
+  sidebar: false,
+  composer: false,
+  main: true,
+}, "ChatGPT"), canonicalLocation);
+assert.equal(genericChatGptPage.codex, false,
+  "a generic ChatGPT-titled app page must remain rejected without Codex markers");
 
 const wrongOrigin = probeCodexShellDocument(fakeDocument({
   shell: true,
