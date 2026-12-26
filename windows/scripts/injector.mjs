@@ -38,7 +38,9 @@ function parseArgs(argv) {
     else if (arg === "--check-payload") options.mode = "check-payload";
     else throw new Error(`Unknown argument: ${arg}`);
   }
-  if (!themeIds.includes(options.theme)) throw new Error("Choose one of the bundled Windows themes");
+  if (typeof options.theme !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(options.theme)) {
+    throw new Error("Invalid Windows theme ID");
+  }
   if (!Number.isInteger(options.port) || options.port < 1024 || options.port > 65535) {
     throw new Error(`Invalid port: ${options.port}`);
   }
@@ -272,13 +274,20 @@ async function connectBrowserIdentityAnchor(port, expectedBrowserId) {
 }
 
 async function loadPayload() {
-  const [css, template, art] = await Promise.all([
+  const [css, template] = await Promise.all([
     fs.readFile(path.join(root, "assets", "ai-themestore.css"), "utf8"),
     fs.readFile(path.join(root, "assets", "renderer-inject.js"), "utf8"),
-    fs.readFile(path.join(root, "themes", options.theme, "hero.png")),
   ]);
-  const artDataUrl = `data:image/png;base64,${art.toString("base64")}`;
-  return renderPayload(template, css, artDataUrl, options.theme);
+  return renderPayload(template, css, theme.artDataUrl, options.theme, theme.motionDataUrl || "", theme.palette);
+}
+
+async function readTheme(id) {
+  if (themeIds.includes(id)) {
+    const art = await fs.readFile(path.join(root, "themes", id, "hero.png"));
+    return { artDataUrl: `data:image/png;base64,${art.toString("base64")}`, palette: {} };
+  }
+  const { loadCachedTheme } = await import("./online-themes.mjs");
+  return loadCachedTheme(id);
 }
 
 async function probeSession(session) {
@@ -332,6 +341,8 @@ async function removeFromSession(session) {
     document.documentElement?.style.removeProperty('--themestore-art');
     delete document.documentElement?.dataset?.themestoreTheme;
     delete document.documentElement?.dataset?.themestoreShell;
+    delete document.documentElement?.dataset?.themestoreMedia;
+    document.getElementById('ai-themestore-motion')?.remove();
     for (const marker of ['themestore-home', 'themestore-home-shell', 'themestore-main-surface',
       'themestore-sidebar', 'themestore-legacy-home', 'themestore-hero', 'themestore-composer']) {
       document.querySelectorAll('.' + marker).forEach((node) => node.classList.remove(marker));
@@ -349,6 +360,8 @@ async function verifyRemovedSession(session) {
     !document.documentElement.style.getPropertyValue('--themestore-art') &&
     !document.documentElement.dataset.themestoreTheme &&
     !document.documentElement.dataset.themestoreShell &&
+    !document.documentElement.dataset.themestoreMedia &&
+    !document.getElementById('ai-themestore-motion') &&
     !document.querySelector('.themestore-home') &&
     !document.querySelector('.themestore-home-shell, .themestore-main-surface, .themestore-sidebar, ' +
       '.themestore-legacy-home, .themestore-hero, .themestore-composer') &&
@@ -542,7 +555,8 @@ async function runWatch(options) {
 
 const options = parseArgs(process.argv.slice(2));
 const SKIN_VERSION = themeVersion(options.theme);
-const verifyExpression = verificationForTheme(options.theme);
+const theme = ["remove", "self-test"].includes(options.mode) ? {} : await readTheme(options.theme);
+const verifyExpression = verificationForTheme(options.theme, Boolean(theme.motionDataUrl));
 if (options.mode === "self-test") {
   const valid = validatedDebuggerUrl({ webSocketDebuggerUrl: `ws://127.0.0.1:${options.port}/devtools/page/test` }, options.port);
   const browserId = browserIdFromVersion({
@@ -595,7 +609,7 @@ if (options.mode === "self-test") {
   console.log(JSON.stringify({ pass: true, version: SKIN_VERSION, test: "loopback-cdp-validation" }));
 } else if (options.mode === "check-payload") {
   const payload = await loadPayload();
-  if (/__THEMESTORE_(CSS_JSON|ART_JSON|SHELL|VERSION)__/.test(payload)) {
+  if (/__THEMESTORE_(CSS_JSON|ART_JSON|MOTION_JSON|PALETTE_JSON|SHELL|VERSION)__/.test(payload)) {
     throw new Error("Payload placeholders were not fully replaced");
   }
   console.log(JSON.stringify({ pass: true, version: SKIN_VERSION, payloadBytes: Buffer.byteLength(payload) }));

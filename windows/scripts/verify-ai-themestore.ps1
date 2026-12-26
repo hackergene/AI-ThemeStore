@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
   [int]$Port = 9335,
-  [string]$ScreenshotPath
+  [string]$ScreenshotPath,
+  [string]$Theme
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,10 @@ $verifyExitCode = 1
 try {
   $StatePath = Join-Path $env:LOCALAPPDATA 'AIThemeStore\state.json'
   $state = Read-AIThemeStoreState -Path $StatePath
+  if (-not $PSBoundParameters.ContainsKey('Theme')) {
+    $Theme = if ($null -ne $state -and $state.themeId) { $state.themeId } else { 'pink-future-city' }
+  }
+  if (-not (Test-AIThemeStoreThemeId -Value $Theme)) { throw 'Invalid theme ID.' }
   if (-not $PortExplicit -and $null -ne $state -and $state.port) { $Port = [int]$state.port }
   Assert-AIThemeStorePort -Port $Port
   $node = Get-AIThemeStoreNodeRuntime
@@ -39,14 +44,12 @@ try {
   }
 
   $arguments = @($injector, '--verify', '--port', "$Port", '--browser-id', $cdpIdentity.BrowserId,
-    '--timeout-ms', '30000')
-  if ($null -ne $state -and $state.themeId) {
-    if ($state.themeId -cnotin @('pink-future-city', 'minimal-glass', 'cyber-neon')) { throw 'Unknown saved theme.' }
-    $arguments += @('--theme', "$($state.themeId)")
-  }
+    '--theme', $Theme, '--timeout-ms', '30000')
   if ($ScreenshotPath) { $arguments += @('--screenshot', $ScreenshotPath) }
-  & $node.Path @arguments
-  $verifyExitCode = $LASTEXITCODE
+  $result = Invoke-AIThemeStoreNode -NodePath $node.Path -Arguments $arguments
+  if ($result.Output) { Write-Output $result.Output }
+  if ($result.ErrorOutput) { Write-Warning $result.ErrorOutput }
+  $verifyExitCode = $result.ExitCode
 } finally {
   Exit-AIThemeStoreOperationLock -Mutex $operationLock
 }

@@ -235,6 +235,12 @@ try {
     (Test-AIThemeStoreBrowserId -Value 'browser 123')) {
     throw 'CDP browser ID validation is not boundary-safe.'
   }
+  foreach ($themeId in @('a', 'pink-future-city', 'registered-theme-2026', ('z' * 64))) {
+    if (-not (Test-AIThemeStoreThemeId -Value $themeId)) { throw "A valid theme ID was rejected: $themeId" }
+  }
+  foreach ($themeId in @('', 'Hello', 'a.b', '../test', 'abc\data', '--watch', 'a b', "a`n", ('a' * 65), 1)) {
+    if (Test-AIThemeStoreThemeId -Value $themeId) { throw 'An invalid theme ID was accepted.' }
+  }
   $quotedProfile = ConvertTo-AIThemeStoreProcessArgument -Value '--user-data-dir=C:\AI ThemeStore\Profile\'
   if ($quotedProfile -cne '"--user-data-dir=C:\AI ThemeStore\Profile\\"') {
     throw 'Process argument quoting did not protect spaces and a trailing backslash.'
@@ -254,6 +260,8 @@ try {
     codexPackageFullName = 'OpenAI.Codex_1.2.3.4_x64__test'
     codexPackageFamilyName = 'OpenAI.Codex_test'
     browserId = 'browser-123'
+    themeId = 'registered-theme-2026'
+    verified = $true
   }
   Write-AIThemeStoreState -Path $statePath -State $state
   $loadedState = Read-AIThemeStoreState -Path $statePath
@@ -288,11 +296,53 @@ try {
     -not (Test-AIThemeStorePathEqual -Left $fakeInstall.Executable -Right $fakeExecutable)) {
     throw 'Registered Appx package identity conversion failed.'
   }
+  $otherExecutable = Join-Path $fakePackageRoot 'app\Codex.exe'
+  Move-Item -LiteralPath $fakeExecutable -Destination $otherExecutable
+  $other = ConvertTo-AIThemeStoreCodexInstall -Package $fakePackage
+  if ($null -eq $other -or -not (Test-AIThemeStorePathEqual -Left $other.Executable -Right $otherExecutable)) {
+    throw 'Codex executable identity conversion failed.'
+  }
+  [System.IO.File]::WriteAllBytes($fakeExecutable, [byte[]]@())
+  if ($null -ne (ConvertTo-AIThemeStoreCodexInstall -Package $fakePackage)) {
+    throw 'An ambiguous package executable was accepted.'
+  }
+  Remove-Item -LiteralPath $otherExecutable
   $fakePackage.SignatureKind = 'Developer'
   if ($null -ne (ConvertTo-AIThemeStoreCodexInstall -Package $fakePackage)) {
     throw 'A non-Store Appx package was accepted as official Codex.'
   }
   $fakePackage.SignatureKind = 'Store'
+  # Exercise packaged activation in a child scope without launching a real executable.
+  & {
+    function Start-Process { param($FilePath, $ArgumentList, $ErrorAction) throw 'Direct launch denied.' }
+    function Get-AIThemeStoreCodexInstall { return $fakeInstall }
+    function Get-AppxPackageManifest {
+      param($Package, $ErrorAction)
+      if ($Package -cne $fakeInstall.PackageFullName) { throw 'Unexpected Store package.' }
+      return [xml]'<Package><Applications><Application Id="Main" Executable="app\ChatGPT.exe"/></Applications></Package>'
+    }
+    $activated = @{}
+    function Invoke-CommandInDesktopPackage {
+      [CmdletBinding()]
+      param($PackageFamilyName, $AppId, $Command, [Alias('Args')][string]$LaunchArguments)
+      $activated.family = $PackageFamilyName
+      $activated.app = $AppId
+      $activated.command = $Command
+      $activated.arguments = $LaunchArguments
+    }
+    $launchArgs = @('--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9335')
+    Start-AIThemeStoreCodex -Codex $fakeInstall -Arguments $launchArgs
+    if ($activated.family -cne $fakeInstall.PackageFamilyName -or $activated.app -cne 'Main' -or
+      $activated.command -cne $fakeInstall.Executable -or $activated.arguments -cne ($launchArgs -join ' ')) {
+      throw 'Store activation changed the package identity, executable, or loopback arguments.'
+    }
+    $activated.Clear()
+    $changed = $fakeInstall.PSObject.Copy()
+    $changed.PackageFullName = 'unexpected'
+    $rejected = $false
+    try { Start-AIThemeStoreCodex -Codex $changed } catch { $rejected = $true }
+    if (-not $rejected -or $activated.Count) { throw 'A changed Store registration was allowed to launch.' }
+  }
   $pathOnlyState = [pscustomobject]@{
     codexExe = $fakeExecutable
     codexPackageRoot = $fakePackageRoot
@@ -317,6 +367,27 @@ try {
   if ($null -eq $resolvedInstall -or -not $resolvedInstall.RegisteredPackageVerified) {
     throw 'State package identity did not resolve against the registered Appx package.'
   }
+  $rollback = @{
+    State = $loadedState
+    SavedCodex = $resolvedInstall
+    Codex = $fakeInstall
+    Port = 9335
+    BrowserId = 'browser-123'
+    Theme = 'minimal-glass'
+  }
+  if ((Get-AIThemeStoreRollbackTheme @rollback) -cne 'registered-theme-2026') {
+    throw 'A verified theme was not available for rollback on the same browser.'
+  }
+  foreach ($change in @(
+    @{ BrowserId = 'other-browser' }, @{ Port = 9336 }, @{ SavedCodex = $null },
+    @{ Theme = 'registered-theme-2026' }, @{ Codex = [pscustomobject]@{ Executable = 'other.exe' } }
+  )) {
+    $different = $rollback.Clone()
+    foreach ($key in $change.Keys) { $different[$key] = $change[$key] }
+    if ($null -ne (Get-AIThemeStoreRollbackTheme @different)) { throw 'Rollback accepted an unrelated session or same theme.' }
+  }
+  $loadedState.verified = $false
+  if ($null -ne (Get-AIThemeStoreRollbackTheme @rollback)) { throw 'A pending theme was accepted as a rollback target.' }
   $verifiedPackageState.codexPackageFamilyName = 'OpenAI.Codex_wrong'
   if ($null -ne (Resolve-AIThemeStoreCodexInstallFromState -State $verifiedPackageState `
     -RegisteredInstalls @($fakeInstall))) {
@@ -335,8 +406,12 @@ try {
   & $node.Path (Join-Path $Root 'scripts\injector.mjs') --self-test *> $null
   if ($LASTEXITCODE -ne 0) { throw 'Injector CDP self-test failed.' }
   foreach ($theme in @('pink-future-city', 'minimal-glass', 'cyber-neon')) {
-    & $node.Path (Join-Path $Root 'scripts\injector.mjs') --check-payload --theme $theme *> $null
-    if ($LASTEXITCODE -ne 0) { throw "Injector payload failed for $theme." }
+    $result = Invoke-AIThemeStoreNode -NodePath $node.Path -Arguments @(
+      (Join-Path $Root 'scripts\injector.mjs'), '--check-payload', '--theme', $theme
+    )
+    if ($result.ExitCode -ne 0 -or -not ($result.Output | ConvertFrom-Json).pass) {
+      throw "Injector payload failed for $theme. $($result.ErrorOutput)"
+    }
   }
   & $node.Path (Join-Path $PSScriptRoot 'renderer-inject.test.mjs')
   if ($LASTEXITCODE -ne 0) { throw 'Renderer auxiliary-window regression test failed.' }

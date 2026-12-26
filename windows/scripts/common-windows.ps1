@@ -26,6 +26,30 @@ function Assert-AIThemeStorePort {
   if ($Port -lt 1024 -or $Port -gt 65535) { throw "Port must be between 1024 and 65535: $Port" }
 }
 
+function Test-AIThemeStoreThemeId {
+  param([AllowNull()][object]$Value)
+  return ($Value -is [string] -and $Value -cmatch '\A[a-z0-9][a-z0-9-]{0,63}\z')
+}
+
+function Get-AIThemeStoreRollbackTheme {
+  param(
+    [AllowNull()][object]$State,
+    [AllowNull()][object]$SavedCodex,
+    [Parameter(Mandatory = $true)][object]$Codex,
+    [Parameter(Mandatory = $true)][int]$Port,
+    [Parameter(Mandatory = $true)][string]$BrowserId,
+    [Parameter(Mandatory = $true)][string]$Theme
+  )
+  if ($null -eq $State -or $null -eq $SavedCodex -or -not $SavedCodex.RegisteredPackageVerified -or
+    $State.port -ne $Port -or $State.browserId -cne $BrowserId -or
+    -not (Test-AIThemeStorePathEqual -Left $SavedCodex.Executable -Right $Codex.Executable) -or
+    -not (Test-AIThemeStoreThemeId -Value $State.themeId) -or $State.themeId -ceq $Theme) { return $null }
+  # Previous releases lacked a verified flag. Always recheck a fallback theme before committing it.
+  if ($State.PSObject.Properties['verified'] -and $State.verified -isnot [bool]) { return $null }
+  if ($State.verified -eq $false) { return $null }
+  return $State.themeId
+}
+
 function Test-AIThemeStorePathEqual {
   param([string]$Left, [string]$Right)
   if (-not $Left -or -not $Right) { return $false }
@@ -61,6 +85,41 @@ function ConvertTo-AIThemeStoreProcessArgument {
   if ($Value -notmatch '\s') { return $Value }
   $escaped = [regex]::Replace($Value, '(\\+)$', '$1$1')
   return '"' + $escaped + '"'
+}
+
+function Invoke-AIThemeStoreNode {
+  param(
+    [Parameter(Mandatory = $true)][string]$NodePath,
+    [Parameter(Mandatory = $true)][string[]]$Arguments,
+    [int]$TimeoutSeconds = 60
+  )
+
+  # A GUI parent has no console. Drain both pipes while the child is running.
+  $info = [System.Diagnostics.ProcessStartInfo]::new()
+  $info.FileName = $NodePath
+  $info.Arguments = ($Arguments | ForEach-Object { ConvertTo-AIThemeStoreProcessArgument -Value $_ }) -join ' '
+  $info.UseShellExecute = $false
+  $info.CreateNoWindow = $true
+  $info.RedirectStandardOutput = $true
+  $info.RedirectStandardError = $true
+  $info.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+  $info.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+  $process = [System.Diagnostics.Process]::Start($info)
+  try {
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+      if (-not $process.HasExited) { $process.Kill() }
+      throw 'The local theme operation timed out.'
+    }
+    return [pscustomobject]@{
+      ExitCode = $process.ExitCode
+      Output = $stdout.GetAwaiter().GetResult()
+      ErrorOutput = $stderr.GetAwaiter().GetResult()
+    }
+  } finally {
+    $process.Dispose()
+  }
 }
 
 function Get-AIThemeStoreProcessExecutablePath {
@@ -115,8 +174,12 @@ function ConvertTo-AIThemeStoreCodexInstall {
     return $null
   }
   $packageRoot = "$($Package.InstallLocation)"
-  $executable = Join-Path $packageRoot 'app\ChatGPT.exe'
-  if (-not (Test-Path -LiteralPath $executable)) { return $null }
+  $executables = @('app\ChatGPT.exe', 'app\Codex.exe' | ForEach-Object {
+    $candidate = Join-Path $packageRoot $_
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $candidate }
+  })
+  if ($executables.Count -ne 1) { return $null }
+  $executable = $executables[0]
   return [pscustomobject]@{
     PackageRoot = $packageRoot
     Executable = $executable
@@ -143,13 +206,51 @@ function Get-AIThemeStoreCodexInstall {
   return $installs[0]
 }
 
+function Start-AIThemeStoreCodex {
+  param(
+    [Parameter(Mandatory = $true)][object]$Codex,
+    [string[]]$Arguments = @()
+  )
+  $options = @{ FilePath = $Codex.Executable; ErrorAction = 'Stop' }
+  if ($Arguments.Count) { $options.ArgumentList = $Arguments }
+  try {
+    Start-Process @options | Out-Null
+    return
+  } catch {
+    # Some Store installations require activation in the registered package context.
+    if (-not (Get-Command Invoke-CommandInDesktopPackage -ErrorAction SilentlyContinue)) { throw }
+    $registered = Get-AIThemeStoreCodexInstall
+    if ($registered.PackageFullName -ine $Codex.PackageFullName -or
+      $registered.PackageFamilyName -ine $Codex.PackageFamilyName -or
+      -not (Test-AIThemeStorePathEqual -Left $registered.Executable -Right $Codex.Executable)) {
+      throw 'The Codex Store registration changed during launch. Please try again.'
+    }
+    $manifest = Get-AppxPackageManifest -Package $registered.PackageFullName -ErrorAction Stop
+    $relativeExe = 'app\' + [System.IO.Path]::GetFileName($registered.Executable)
+    $apps = @($manifest.Package.Applications.Application | Where-Object {
+      $_.Id -and ("$($_.Executable)".Replace('/', '\') -ieq $relativeExe)
+    })
+    if ($apps.Count -ne 1) { throw 'Unable to identify a single official Codex application in the Store manifest.' }
+    $activation = @{
+      PackageFamilyName = $registered.PackageFamilyName
+      AppId = $apps[0].Id
+      Command = $registered.Executable
+      ErrorAction = 'Stop'
+    }
+    if ($Arguments.Count) { $activation.Args = $Arguments -join ' ' }
+    Invoke-CommandInDesktopPackage @activation | Out-Null
+  }
+}
+
 function Get-AIThemeStoreCodexStatePathCandidate {
   param([AllowNull()][object]$State)
   if ($null -eq $State -or -not $State.codexExe -or -not $State.codexPackageRoot) { return $null }
   $executable = "$($State.codexExe)"
   $packageRoot = "$($State.codexPackageRoot)"
   $expectedExecutable = Join-Path $packageRoot 'app\ChatGPT.exe'
-  if (-not (Test-AIThemeStorePathEqual -Left $executable -Right $expectedExecutable)) { return $null }
+  $codexExecutable = Join-Path $packageRoot 'app\Codex.exe'
+  if (-not (Test-AIThemeStorePathEqual -Left $executable -Right $expectedExecutable) -and
+    -not (Test-AIThemeStorePathEqual -Left $executable -Right $codexExecutable)) { return $null }
   return [pscustomobject]@{
     PackageRoot = $packageRoot
     Executable = $executable
@@ -465,7 +566,7 @@ function Stop-AIThemeStoreRecordedInjector {
 
 function Get-AIThemeStoreCodexProcesses {
   param([Parameter(Mandatory = $true)][object]$Codex)
-  return @(Get-CimInstance Win32_Process -Filter "Name = 'ChatGPT.exe'" -ErrorAction SilentlyContinue |
+  return @(Get-CimInstance Win32_Process -Filter "Name = 'ChatGPT.exe' OR Name = 'Codex.exe'" -ErrorAction SilentlyContinue |
     Where-Object {
       $processPath = Get-AIThemeStoreProcessExecutablePath -ProcessInfo $_
       Test-AIThemeStorePathEqual -Left $processPath -Right $Codex.Executable
@@ -473,7 +574,7 @@ function Get-AIThemeStoreCodexProcesses {
 }
 
 function Stop-AIThemeStoreCodex {
-  param([Parameter(Mandatory = $true)][object]$Codex, [switch]$AllowForce)
+  param([Parameter(Mandatory = $true)][object]$Codex, [switch]$AllowForce, [switch]$PromptOnForce)
   $processes = Get-AIThemeStoreCodexProcesses -Codex $Codex
   if ($processes.Count -eq 0) { return }
   foreach ($item in $processes) {
@@ -486,6 +587,10 @@ function Stop-AIThemeStoreCodex {
   }
   $remaining = Get-AIThemeStoreCodexProcesses -Codex $Codex
   if ($remaining.Count -eq 0) { return }
+  if (-not $AllowForce -and $PromptOnForce) {
+    $AllowForce = Confirm-AIThemeStoreRestart -Message 'Codex is still running after 15 seconds. Force quit Codex? Unsaved input may be lost.'
+    if (-not $AllowForce) { throw [System.OperationCanceledException]::new('Force quit cancelled. No process was forcibly stopped.') }
+  }
   if (-not $AllowForce) {
     throw 'Codex did not close within 15 seconds. Close it manually or explicitly authorize a forced restart.'
   }
@@ -503,5 +608,6 @@ function Stop-AIThemeStoreCodex {
 function Confirm-AIThemeStoreRestart {
   param([string]$Message)
   $shell = New-Object -ComObject WScript.Shell
-  return $shell.Popup($Message, 0, 'AI ThemeStore', 52) -eq 6
+  # Keep the confirmation visible above the GUI and default to No.
+  return $shell.Popup($Message, 0, 'AI ThemeStore', 0x40134) -eq 6
 }

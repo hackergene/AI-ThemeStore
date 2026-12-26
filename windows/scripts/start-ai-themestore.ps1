@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
   [int]$Port = 9335,
-  [ValidateSet('pink-future-city', 'minimal-glass', 'cyber-neon')]
   [string]$Theme = 'pink-future-city',
   [switch]$RestartExisting,
   [switch]$PromptRestart,
@@ -17,9 +16,15 @@ $Injector = Join-Path $PSScriptRoot 'injector.mjs'
 $operationLock = Enter-AIThemeStoreOperationLock
 try {
   Assert-AIThemeStorePort -Port $Port
-  $Theme = $Theme.ToLowerInvariant()
+  if (-not (Test-AIThemeStoreThemeId -Value $Theme)) { throw 'Invalid theme ID.' }
   if ($ProfilePath) { $ProfilePath = [System.IO.Path]::GetFullPath($ProfilePath) }
   $node = Get-AIThemeStoreNodeRuntime
+  # Reject a missing or invalid cached theme before restarting Codex or stopping a live watcher.
+  $preflight = Invoke-AIThemeStoreNode -NodePath $node.Path -TimeoutSeconds 20 `
+    -Arguments @($Injector, '--check-payload', '--theme', $Theme)
+  if ($preflight.ExitCode -ne 0) {
+    throw "Could not load the local theme '$Theme'. Download it again or choose a bundled theme."
+  }
   $currentCodex = Get-AIThemeStoreCodexInstall
   $codex = $currentCodex
   $StateRoot = Join-Path $env:LOCALAPPDATA 'AIThemeStore'
@@ -88,13 +93,13 @@ try {
       $restartAuthorized = Confirm-AIThemeStoreRestart -Message 'Codex must restart once to enable AI ThemeStore. Unsaved input may be lost. Restart now?'
       if (-not $restartAuthorized) {
         Write-Host 'AI ThemeStore launch was cancelled; Codex was not changed.'
-        exit 0
+        exit 10
       }
     }
     if (-not $restartAuthorized) {
       throw 'Codex is open without a verified AI ThemeStore CDP endpoint. Close it first or explicitly use -RestartExisting.'
     }
-    Stop-AIThemeStoreCodex -Codex $codexToStop -AllowForce
+    Stop-AIThemeStoreCodex -Codex $codexToStop -PromptOnForce:$PromptRestart
     $closedExistingCodex = $true
     $codex = $currentCodex
   }
@@ -111,7 +116,7 @@ try {
         New-Item -ItemType Directory -Force -Path $ProfilePath | Out-Null
         $arguments += ConvertTo-AIThemeStoreProcessArgument -Value "--user-data-dir=$ProfilePath"
       }
-      Start-Process -FilePath $codex.Executable -ArgumentList $arguments | Out-Null
+      Start-AIThemeStoreCodex -Codex $codex -Arguments $arguments
       $launchedWithCdp = $true
     }
 
@@ -127,7 +132,7 @@ try {
   } catch {
     $launchError = $_
     if ($launchedWithCdp) {
-      try { Stop-AIThemeStoreCodex -Codex $codex -AllowForce } catch {
+      try { Stop-AIThemeStoreCodex -Codex $codex } catch {
         Write-Warning 'Launch rollback could not fully close the failed CDP session.'
       }
     }
@@ -136,7 +141,7 @@ try {
       if ($launchedWithCdp) {
         Write-Warning 'AI ThemeStore launch failed; reopening Codex without a debugging port.'
       }
-      try { Start-Process -FilePath $codex.Executable | Out-Null } catch {
+      try { Start-AIThemeStoreCodex -Codex $codex } catch {
         Write-Warning 'Launch rollback could not reopen Codex automatically.'
       }
     }
@@ -152,8 +157,8 @@ try {
   } catch {
     if ($launchedWithCdp) {
       try {
-        Stop-AIThemeStoreCodex -Codex $codex -AllowForce
-        Start-Process -FilePath $codex.Executable | Out-Null
+        Stop-AIThemeStoreCodex -Codex $codex
+        Start-AIThemeStoreCodex -Codex $codex
       } catch {
         Write-Warning 'State validation rollback could not fully restart Codex; close Codex to ensure its CDP port is closed.'
       }
@@ -169,89 +174,121 @@ try {
     exit $LASTEXITCODE
   }
 
-  $state = $null
-  $daemon = $null
-  try {
-    $injectorArgs = @((ConvertTo-AIThemeStoreProcessArgument -Value $Injector), '--watch', '--port', "$Port",
-      '--browser-id', $cdpIdentity.BrowserId, '--theme', $Theme)
-    $daemon = Start-Process -FilePath $node.Path -ArgumentList $injectorArgs -WindowStyle Hidden -PassThru `
-      -RedirectStandardOutput $StdoutPath -RedirectStandardError $StderrPath
-    Start-Sleep -Milliseconds 500
-    if ($daemon.HasExited) { throw "The injector exited during startup. See $StderrPath" }
+  $attempts = @($Theme)
+  if (-not $launchedWithCdp -and $recordedInjectorStopped) {
+    $previousTheme = Get-AIThemeStoreRollbackTheme -State $previousState -SavedCodex $savedCodex `
+      -Codex $codex -Port $Port -BrowserId $cdpIdentity.BrowserId -Theme $Theme
+    if ($previousTheme) { $attempts += $previousTheme }
+  }
 
-    $injectorStartedAt = Get-AIThemeStoreProcessStartedAt -ProcessId $daemon.Id
-    if (-not $injectorStartedAt) { throw 'The injector process identity could not be recorded safely.' }
-    $state = [pscustomobject]@{
-      schemaVersion = 3
-      platform = 'windows'
-      themeId = $Theme
-      port = $Port
-      injectorPid = $daemon.Id
-      injectorStartedAt = $injectorStartedAt
-      injectorPath = $Injector
-      nodePath = $node.Path
-      nodeVersion = $node.Version
-      codexExe = $codex.Executable
-      codexPackageRoot = $codex.PackageRoot
-      codexPackageFullName = $codex.PackageFullName
-      codexPackageFamilyName = $codex.PackageFamilyName
-      codexVersion = $codex.Version
-      browserId = $cdpIdentity.BrowserId
-      profilePath = $ProfilePath
-      createdAt = (Get-Date).ToUniversalTime().ToString('o')
+  foreach ($candidate in $attempts) {
+    $isRollback = $candidate -cne $Theme
+    if ($isRollback) {
+      $liveIdentity = Get-AIThemeStoreVerifiedCdpIdentity -Port $Port -Codex $codex
+      if ($null -eq $liveIdentity -or $liveIdentity.BrowserId -cne $cdpIdentity.BrowserId) {
+        throw 'The original Codex session ended before the previous theme could be restored.'
+      }
+      Write-Warning "Theme '$Theme' failed. Restoring '$candidate' on the same Codex session."
     }
-    Write-AIThemeStoreState -Path $StatePath -State $state
 
-    $verifyOutput = @(& $node.Path $Injector --verify --port $Port --browser-id $cdpIdentity.BrowserId `
-      --theme $Theme --timeout-ms 30000 2>&1)
-    $verifyExitCode = $LASTEXITCODE
-    Write-AIThemeStoreUtf8FileAtomically -Path $VerifyPath -Content (($verifyOutput -join "`r`n") + "`r`n")
-    if ($verifyExitCode -ne 0) { throw "AI ThemeStore verification failed. See $VerifyPath" }
-  } catch {
-    $startupError = $_
-    $injectorStopped = $true
-    if ($null -ne $state) {
-      try {
-        $injectorStopped = Stop-AIThemeStoreRecordedInjector -State $state
-      } catch {
-        $injectorStopped = $false
-        Write-Warning $_.Exception.Message
+    $state = $null
+    $daemon = $null
+    try {
+      $injectorArgs = @((ConvertTo-AIThemeStoreProcessArgument -Value $Injector), '--watch', '--port', "$Port",
+        '--browser-id', $cdpIdentity.BrowserId, '--theme', $candidate)
+      $daemon = Start-Process -FilePath $node.Path -ArgumentList $injectorArgs -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput $StdoutPath -RedirectStandardError $StderrPath
+      Start-Sleep -Milliseconds 500
+      if ($daemon.HasExited) { throw "The injector exited during startup. See $StderrPath" }
+
+      $injectorStartedAt = Get-AIThemeStoreProcessStartedAt -ProcessId $daemon.Id
+      if (-not $injectorStartedAt) { throw 'The injector process identity could not be recorded safely.' }
+      $state = [pscustomobject]@{
+        schemaVersion = 3
+        platform = 'windows'
+        themeId = $candidate
+        verified = $false
+        port = $Port
+        injectorPid = $daemon.Id
+        injectorStartedAt = $injectorStartedAt
+        injectorPath = $Injector
+        nodePath = $node.Path
+        nodeVersion = $node.Version
+        codexExe = $codex.Executable
+        codexPackageRoot = $codex.PackageRoot
+        codexPackageFullName = $codex.PackageFullName
+        codexPackageFamilyName = $codex.PackageFamilyName
+        codexVersion = $codex.Version
+        browserId = $cdpIdentity.BrowserId
+        profilePath = $ProfilePath
+        createdAt = (Get-Date).ToUniversalTime().ToString('o')
       }
-    } elseif ($null -ne $daemon -and -not $daemon.HasExited) {
-      try {
-        Stop-Process -InputObject $daemon -Force -ErrorAction Stop
-        [void]$daemon.WaitForExit(5000)
-        $injectorStopped = $daemon.HasExited
-      } catch {
-        $injectorStopped = $false
-        Write-Warning 'The newly created injector could not be stopped during startup rollback.'
-      }
-    }
-    if ($injectorStopped -and -not $launchedWithCdp) {
-      try {
-        $rollbackIdentity = Get-AIThemeStoreVerifiedCdpIdentity -Port $Port -Codex $codex
-        if ($null -ne $rollbackIdentity -and $rollbackIdentity.BrowserId -ceq $cdpIdentity.BrowserId) {
-          & $node.Path $Injector --remove --port $Port --browser-id $cdpIdentity.BrowserId `
-            --timeout-ms 5000 *> $null
-          if ($LASTEXITCODE -ne 0) { throw 'Injector removal returned a failure status.' }
+      Write-AIThemeStoreState -Path $StatePath -State $state
+
+      $result = Invoke-AIThemeStoreNode -NodePath $node.Path -Arguments @(
+        $Injector, '--verify', '--port', "$Port", '--browser-id', $cdpIdentity.BrowserId,
+        '--theme', $candidate, '--timeout-ms', '30000'
+      )
+      $log = if ($isRollback) { Join-Path $StateRoot 'verify-rollback.log' } else { $VerifyPath }
+      Write-AIThemeStoreUtf8FileAtomically -Path $log -Content ($result.Output + $result.ErrorOutput)
+      if ($result.ExitCode -ne 0 -or $daemon.HasExited) { throw "AI ThemeStore verification failed. See $log" }
+      $state.verified = $true
+      Write-AIThemeStoreState -Path $StatePath -State $state
+    } catch {
+      $startupError = $_
+      $injectorStopped = $true
+      if ($null -ne $state) {
+        try {
+          $injectorStopped = Stop-AIThemeStoreRecordedInjector -State $state
+        } catch {
+          $injectorStopped = $false
+          Write-Warning $_.Exception.Message
         }
-      } catch {
-        Write-Warning 'Startup rollback could not remove the partially applied live skin; reload or close Codex to clear it.'
+      } elseif ($null -ne $daemon -and -not $daemon.HasExited) {
+        try {
+          Stop-Process -InputObject $daemon -Force -ErrorAction Stop
+          [void]$daemon.WaitForExit(5000)
+          $injectorStopped = $daemon.HasExited
+        } catch {
+          $injectorStopped = $false
+          Write-Warning 'The newly created injector could not be stopped during startup rollback.'
+        }
       }
-    }
-    if ($injectorStopped) { Remove-Item -LiteralPath $StatePath -Force -ErrorAction SilentlyContinue }
-    if ($launchedWithCdp) {
-      try {
-        Stop-AIThemeStoreCodex -Codex $codex -AllowForce
-        Start-Process -FilePath $codex.Executable | Out-Null
-      } catch {
-        Write-Warning 'Startup rollback could not fully restart Codex; close Codex to ensure its CDP port is closed.'
+      if ($injectorStopped -and -not $launchedWithCdp) {
+        if (-not $isRollback -and $attempts.Count -gt 1) { continue }
+        try {
+          $rollbackIdentity = Get-AIThemeStoreVerifiedCdpIdentity -Port $Port -Codex $codex
+          if ($null -ne $rollbackIdentity -and $rollbackIdentity.BrowserId -ceq $cdpIdentity.BrowserId) {
+            $removed = Invoke-AIThemeStoreNode -NodePath $node.Path -TimeoutSeconds 20 -Arguments @(
+              $Injector, '--remove', '--port', "$Port", '--browser-id', $cdpIdentity.BrowserId,
+              '--timeout-ms', '5000'
+            )
+            if ($removed.ExitCode -ne 0) { throw 'Injector removal returned a failure status.' }
+          }
+        } catch {
+          Write-Warning 'Startup rollback could not remove the partially applied live skin; reload or close Codex to clear it.'
+        }
       }
+      if ($launchedWithCdp) {
+        try {
+          Stop-AIThemeStoreCodex -Codex $codex
+          if ($injectorStopped) { Remove-Item -LiteralPath $StatePath -Force -ErrorAction SilentlyContinue }
+          Start-AIThemeStoreCodex -Codex $codex
+        } catch {
+          Write-Warning 'Startup rollback could not fully restart Codex; close Codex to ensure its CDP port is closed.'
+        }
+      }
+      throw $startupError
     }
-    throw $startupError
+
+    if ($isRollback) { throw "Could not apply '$Theme'. Restored and verified the previous theme '$candidate'." }
+    break
   }
 
   Write-Host "AI ThemeStore Windows Beta - $Theme is active on verified loopback port $Port."
+} catch [System.OperationCanceledException] {
+  Write-Host $_.Exception.Message
+  exit 10
 } finally {
   if ($null -ne $operationLock) { Exit-AIThemeStoreOperationLock -Mutex $operationLock }
 }

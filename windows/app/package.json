@@ -1,0 +1,13 @@
+{
+  "name": "ai-themestore",
+  "productName": "AI ThemeStore",
+  "version": "0.2.0-beta.2",
+  "description": "ThemeStore for Codex on Windows",
+  "main": "main.mjs",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "ws": "8.23.4"
+  }
+}

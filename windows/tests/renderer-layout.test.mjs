@@ -15,6 +15,8 @@ const css = await fs.readFile(new URL("../assets/ai-themestore.css", import.meta
 const template = await fs.readFile(new URL("../assets/renderer-inject.js", import.meta.url), "utf8");
 const payload = renderPayload(template, css, "data:image/png;base64,AA==");
 const alternate = renderPayload(template, css, "data:image/png;base64,AQ==", "cyber-neon");
+const catalog = renderPayload(template, css, "data:image/avif;base64,AQ==", "online-city",
+  "data:video/mp4;base64,AQ==", { accent: "#34ef33", secondary: "#efad34" });
 const home = `
   <div role="main">
     <div data-home-feed-composer style="display:contents">
@@ -89,7 +91,23 @@ const html = `<!doctype html>
     check(document.documentElement.dataset.themestoreTheme === "cyber-neon", "theme selection");
     check(window.__AI_THEMESTORE_STATE__.artUrl !== oldArt && !verify().pass, "stale theme");
     check((${verificationForTheme("cyber-neon")}).pass, "theme switch verification");
+    const media = window.matchMedia;
+    window.matchMedia = (query) => query.includes("prefers-reduced-motion")
+      ? { matches: true, addEventListener() {}, removeEventListener() {} } : media.call(window, query);
+    const switchToMotion = () => ${catalog};
+    switchToMotion();
+    const verifyMotion = () => ${verificationForTheme("online-city", true)};
+    const video = q("#ai-themestore-motion");
+    check(verifyMotion().pass && verifyMotion().motion.reducedMotion && video.paused, "reduced motion poster");
+    check(!(${verificationForTheme("online-city")}).pass, "video accepted as static");
+    check(getComputedStyle(document.documentElement).getPropertyValue("--themestore-glow").trim() === "#efad34", "catalog color");
+    window.matchMedia = media;
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !document.hidden) {
+      check(!verifyMotion().pass, "paused video accepted in foreground");
+    }
     install();
+    check(!q("#ai-themestore-motion") && !video.src && !video.poster, "video cleanup");
+    check(!document.documentElement.style.getPropertyValue("--themestore-palette-accent"), "catalog color cleanup");
     check(main.classList.contains("themestore-main-surface"), "inactive main selected");
     check(!q("aside .themestore-composer"), "side chat selected");
     check(getComputedStyle(q("[data-app-shell-surface-backing]"), "::before").backgroundColor === "rgba(0, 0, 0, 0)", "backing");
@@ -168,7 +186,7 @@ const html = `<!doctype html>
     install();
     check(document.querySelectorAll("#ai-themestore-chrome").length === 1 && verify().pass, "duplicate skin");
     window.__AI_THEMESTORE_STATE__.cleanup();
-    check(!q("[data-themestore-theme], [data-themestore-shell]"), "theme attribute cleanup");
+    check(!q("[data-themestore-theme], [data-themestore-shell], [data-themestore-media]"), "theme attribute cleanup");
     check(!q(".ai-themestore, .themestore-main-surface, .themestore-composer, .themestore-sidebar, .themestore-home, .themestore-hero, #ai-themestore-style, #ai-themestore-chrome"), "restore");
     check(!verify().pass, "removed skin passed");
     q("#result").textContent = "PASS";

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <title>AI ThemeStore · Codex</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="ui.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="movie" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M10 9v6l5-3z"/></symbol>
+    <symbol id="heart" viewBox="0 0 24 24"><path d="M12 20.5S2 14.2 2 8.4a5.4 5.4 0 0 1 10-2.7 5.4 5.4 0 0 1 10 2.7c0 5.8-10 12.1-10 12.1Z"/></symbol>
+    <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="3"/><path d="M8 21h8m-4-3v3"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="m9 15 6-6m-5 0 4-4a4 4 0 0 1 6 6l-4 4m-8-6-4 4a4 4 0 0 0 6 6l4-4"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M14 3h7v7M10 14 21 3"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+  </svg>
+  <aside>
+    <div class="brand"><img src="icon.png" alt="">ThemeStore</div>
+    <small>Windows</small>
+    <nav aria-label="主题分类">
+      <button data-tab="all"><svg><use href="#grid"/></svg>全部主题<span></span></button>
+      <button data-tab="motion"><svg><use href="#movie"/></svg>动态壁纸<span></span></button>
+      <button data-tab="favorites"><svg><use href="#heart"/></svg>我的收藏<span></span></button>
+      <button data-tab="offline"><svg><use href="#monitor"/></svg>离线主题<span></span></button>
+    </nav>
+    <div class="session">
+      <div class="row"><i></i>Codex<button id="verify" title="检查当前主题" aria-label="检查当前主题"><svg><use href="#reset"/></svg></button></div>
+      <p id="active">未检测到会话</p>
+      <button id="restore" title="结束主题会话并关闭本机调试端口"><svg><use href="#reset"/></svg>恢复原生</button>
+    </div>
+    <button id="site">ThemeStore.ai <svg><use href="#external"/></svg></button>
+  </aside>
+  <main>
+    <header>
+      <label><svg><use href="#search"/></svg><input id="query" type="search" placeholder="搜索主题、场景或颜色" aria-label="搜索主题"></label>
+      <button id="connection"><svg><use href="#link"/></svg><span>连接官网</span></button>
+    </header>
+    <section id="hero" aria-label="主题预览">
+      <img id="art" alt=""><video id="preview" muted loop playsinline></video>
+      <div class="shade"></div>
+      <div class="caption">
+        <div class="eyebrow" id="kind"></div>
+        <h1></h1><p id="description"></p>
+        <div class="actions">
+          <button id="apply">应用到 Codex <svg><use href="#arrow"/></svg></button>
+          <button id="favorite" aria-label="收藏"><svg><use href="#heart"/></svg></button>
+        </div>
+      </div>
+      <button id="play" hidden>播放预览</button>
+    </section>
+    <div class="heading">
+      <h2>全部主题</h2><span id="total"></span>
+      <button id="refresh"><svg><use href="#reset"/></svg><span>同步中</span></button>
+    </div>
+    <div id="cards"></div>
+    <p id="empty" hidden></p>
+  </main>
+  <div role="status" aria-live="polite" id="toast" hidden></div>
+  <template id="card">
+    <button class="card"><div class="cover"><img alt=""><span class="badge"><svg><use href="#movie"/></svg>动态</span><span class="selected">使用中</span></div>
+      <div class="name"><strong></strong><svg><use href="#heart"/></svg></div>
+    </button>
+  </template>
+</body>
+</html>

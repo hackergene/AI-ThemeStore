@@ -87,20 +87,38 @@ export const probeExpression = `(() => {
 
 export const themeIds = Object.freeze(["pink-future-city", "minimal-glass", "cyber-neon"]);
 export function themeVersion(themeId = themeIds[0]) {
-  if (!themeIds.includes(themeId)) throw new Error("Unknown Windows theme");
-  return `0.1.0-beta.1+${themeId}`;
+  if (typeof themeId !== "string" || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(themeId)) {
+    throw new Error("Invalid Windows theme ID");
+  }
+  return `0.2.0-beta.2+${themeId}`;
 }
 export const skinVersion = themeVersion();
 
-export function renderPayload(template, css, artDataUrl, themeId) {
+export function renderPayload(template, css, artDataUrl, themeId, motionDataUrl = "", palette = {}) {
+  const version = themeVersion(themeId);
+  if (typeof artDataUrl !== "string" || !/^data:image\/(png|avif|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(artDataUrl)) {
+    throw new Error("Expected a local image payload");
+  }
+  if (motionDataUrl !== "" && (typeof motionDataUrl !== "string" ||
+      !/^data:video\/mp4;base64,[A-Za-z0-9+/]+={0,2}$/.test(motionDataUrl))) {
+    throw new Error("Expected a local MP4 payload");
+  }
+  // Registry data can only supply opaque RGB colors, never markup, CSS, or URLs.
+  const colors = {};
+  for (const key of ["accent", "secondary", "panel"]) {
+    const value = palette?.[key];
+    if (typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value)) colors[key] = value;
+  }
   return template
     .replace("__THEMESTORE_SHELL__", () => shellExpression)
-    .replace("__THEMESTORE_VERSION__", () => JSON.stringify(themeVersion(themeId)))
+    .replace("__THEMESTORE_VERSION__", () => JSON.stringify(version))
+    .replace("__THEMESTORE_PALETTE_JSON__", () => JSON.stringify(colors))
     .replace("__THEMESTORE_CSS_JSON__", () => JSON.stringify(css))
-    .replace("__THEMESTORE_ART_JSON__", () => JSON.stringify(artDataUrl));
+    .replace("__THEMESTORE_ART_JSON__", () => JSON.stringify(artDataUrl))
+    .replace("__THEMESTORE_MOTION_JSON__", () => JSON.stringify(motionDataUrl));
 }
 
-function verifyCodexShell(shell, expectedVersion) {
+function verifyCodexShell(shell, expectedVersion, expectMotion) {
   if (!shell) return { pass: false, reason: "missing-shell" };
   const { main, home, composer, sidebar, hero, kind, legacy } = shell;
   const box = (node) => {
@@ -131,11 +149,32 @@ function verifyCodexShell(shell, expectedVersion) {
     const style = getComputedStyle(node, pseudo);
     return style.content === "none" || clear(style);
   };
+  const root = document.documentElement;
+  const state = window.__AI_THEMESTORE_STATE__;
+  const video = document.getElementById("ai-themestore-motion");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const expectPlayback = expectMotion && !reducedMotion && !document.hidden;
+  const surface = root.dataset.themestoreMedia;
+  const mediaStyle = video && getComputedStyle(video);
+  const playing = Boolean(video && !video.paused && !video.ended && video.readyState >= 2 &&
+    video.videoWidth > 0 && video.videoHeight > 0 && video.played.length > 0);
+  const motionPass = expectMotion
+    ? Boolean(video && !video.error && state?.motionUrl && video.src === state.motionUrl &&
+      video.poster === state.artUrl && video.muted && video.loop && video.playsInline &&
+      mediaStyle.pointerEvents === "none" && (expectPlayback
+        ? surface === "video" && playing && video.currentSrc === state.motionUrl &&
+          video.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+          video.offsetWidth >= innerWidth - 1 && video.offsetHeight >= innerHeight - 1
+        : surface === "poster" && video.paused && mediaStyle.display === "none"))
+    : !video && !state?.motionUrl && surface === "poster";
   const result = {
-    installed: document.documentElement.classList.contains("ai-themestore"),
-    version: window.__AI_THEMESTORE_STATE__?.version ?? null,
+    installed: root.classList.contains("ai-themestore"),
+    version: state?.version ?? null,
     expectedVersion,
-    stylePresent: Boolean(document.getElementById("ai-themestore-style")),
+    themeId: root.dataset.themestoreTheme,
+    posterPresent: Boolean(state?.artUrl && getComputedStyle(document.body).backgroundImage.includes(state.artUrl)),
+    motion: { expected: expectMotion, surface, reducedMotion, expectPlayback, playing, pass: motionPass },
+    stylePresent: document.getElementById("ai-themestore-style")?.dataset.themestoreVersion === expectedVersion,
     chromePresent: Boolean(chrome),
     chromePointerEvents: chrome && getComputedStyle(chrome).pointerEvents,
     kind,
@@ -157,6 +196,7 @@ function verifyCodexShell(shell, expectedVersion) {
     },
   };
   result.pass = result.installed && result.version === expectedVersion &&
+    result.themeId === expectedVersion.split("+").at(-1) && result.posterPresent && motionPass &&
     result.stylePresent && result.chromePresent && result.chromePointerEvents === "none" &&
     painted(main, "themestore-main-surface") && (!sidebar || painted(sidebar, "themestore-sidebar")) &&
     (kind === "secondary" || (painted(composer, "themestore-composer") && result.composerClear)) &&
@@ -166,7 +206,7 @@ function verifyCodexShell(shell, expectedVersion) {
   return result;
 }
 
-export function verificationForTheme(themeId) {
-  return `(${verifyCodexShell.toString()})(${shellExpression}(), ${JSON.stringify(themeVersion(themeId))})`;
+export function verificationForTheme(themeId, expectMotion = false) {
+  return `(${verifyCodexShell.toString()})(${shellExpression}(), ${JSON.stringify(themeVersion(themeId))}, ${Boolean(expectMotion)})`;
 }
 export const verifyExpression = verificationForTheme();

@@ -68,33 +68,37 @@ try {
   if ($portOwnedByCodex -and -not $codexRunning) {
     throw 'A Codex-owned listener exists without a manageable Codex process; state was preserved.'
   }
-  if ($null -ne $state -and $null -eq $codex -and -not (Test-AIThemeStorePortAvailable -Port $Port)) {
+  if ($null -ne $state -and -not $portOwnedByCodex -and ($null -eq $codex -or $codexRunning) -and
+    -not (Test-AIThemeStorePortAvailable -Port $Port)) {
     throw "Port $Port is still active, but Codex ownership cannot be verified. State and configuration were preserved."
   }
 
-  $shouldCloseCodex = $codexRunning
-  $forceAuthorized = [bool]$ForceRestart
+  if ($portOwnedByCodex -and $null -ne $state -and $state.browserId) {
+    $identity = Get-AIThemeStoreCdpBrowserIdentity -Port $Port
+    if ($null -eq $identity -or $identity.BrowserId -cne $state.browserId) {
+      throw 'The running Codex browser does not match the saved session. Close it manually before restoring.'
+    }
+  }
+
+  $backup = Join-Path $StateRoot 'config.before-ai-themestore.toml'
+  $config = Join-Path $HOME '.codex\config.toml'
+  $restoreAppearance = $RestoreBaseTheme -or ($RestoreBaseThemeIfAvailable -and (Test-Path -LiteralPath $backup))
+  # Repeated GUI restores should leave an ordinary, unthemed Codex session alone.
+  $shouldCloseCodex = $codexRunning -and ($portOwnedByCodex -or $restoreAppearance -or $RecoverConfigBackup)
   if ($shouldCloseCodex -and $PromptRestart) {
     $restartMessage = if ($NoRelaunch) {
       'Restore will close Codex and remove AI ThemeStore plus its CDP session. Continue?'
     } else {
       'Restore will close Codex, remove AI ThemeStore and its CDP session, then reopen the official app. Continue?'
     }
-    $forceAuthorized = Confirm-AIThemeStoreRestart -Message $restartMessage
-    if (-not $forceAuthorized) {
+    if (-not (Confirm-AIThemeStoreRestart -Message $restartMessage)) {
       Write-Host 'Restore was cancelled; no state or configuration was changed.'
-      exit 0
+      exit 10
     }
   }
 
-  $backup = Join-Path $StateRoot 'config.before-ai-themestore.toml'
-  $config = Join-Path $HOME '.codex\config.toml'
-  $restoreAppearance = [bool]$RestoreBaseTheme
-  if ($RestoreBaseThemeIfAvailable) {
-    $restoreAppearance = Test-Path -LiteralPath $backup
-    if (-not $restoreAppearance) {
-      Write-Host 'No active pre-install backup. Closing the theme session without changing config.toml.'
-    }
+  if ($RestoreBaseThemeIfAvailable -and -not $restoreAppearance) {
+    Write-Host 'No active pre-install backup. Closing the theme session without changing config.toml.'
   }
   if ($RecoverConfigBackup) {
     if (-not (Test-Path -LiteralPath $backup)) { throw 'No pre-install config backup is available.' }
@@ -108,7 +112,7 @@ try {
   $restoreError = $null
   try {
     if ($shouldCloseCodex) {
-      Stop-AIThemeStoreCodex -Codex $codex -AllowForce:$forceAuthorized
+      Stop-AIThemeStoreCodex -Codex $codex -AllowForce:$ForceRestart -PromptOnForce:$PromptRestart
       if ($portOwnedByCodex -and -not (Wait-AIThemeStorePortAvailable -Port $Port -TimeoutSeconds 5)) {
         throw "Port $Port is still listening after Codex closed; state was preserved for inspection."
       }
@@ -150,13 +154,13 @@ try {
       if ($null -eq $relaunchCodex -or -not (Test-Path -LiteralPath $relaunchCodex.Executable)) {
         throw 'Codex cannot be reopened because its current executable is unavailable.'
       }
-      Start-Process -FilePath $relaunchCodex.Executable | Out-Null
+      Start-AIThemeStoreCodex -Codex $relaunchCodex
     }
   } catch {
     $restoreError = $_
     if ($shouldCloseCodex -and -not $NoRelaunch -and $null -ne $relaunchCodex -and
       (Get-AIThemeStoreCodexProcesses -Codex $codex).Count -eq 0 -and (Test-Path -LiteralPath $relaunchCodex.Executable)) {
-      try { Start-Process -FilePath $relaunchCodex.Executable | Out-Null } catch {
+      try { Start-AIThemeStoreCodex -Codex $relaunchCodex } catch {
         Write-Warning 'Restore failed and Codex could not be reopened automatically.'
       }
     }
@@ -164,6 +168,9 @@ try {
   }
 
   Write-Host 'AI ThemeStore restore actions completed; any saved CDP session was closed.'
+} catch [System.OperationCanceledException] {
+  Write-Host $_.Exception.Message
+  exit 10
 } finally {
   Exit-AIThemeStoreOperationLock -Mutex $operationLock
 }

@@ -1,14 +1,21 @@
-AI ThemeStore for Codex | Windows Beta
+AI ThemeStore for Codex | Windows 0.2.0 Beta 2
 
 AI ThemeStore is an independent community project. OpenAI has not sponsored,
 endorsed or affiliated itself with this project. Codex and OpenAI belong to
 their respective owners. This package contains no official Codex app files.
 
-The ThemeStore scripts and three original starter images are distributed
-under the accompanying MIT LICENSE. The images for Pink Future City,
-Minimal Glass and Cyber Neon come from the AI ThemeStore community project.
+The ThemeStore application code and three original starter images are
+distributed under the accompanying MIT LICENSE. Pink Future City, Minimal
+Glass and Cyber Neon come from the AI ThemeStore community project.
 https://github.com/hackergene/AI-ThemeStore/tree/c46f6e0725c5884b932b2ecac71da78d6e532cd8/themes
 
-This portable distribution includes the unmodified Node.js v24.24.0
-Windows executable. See runtime/LICENSE for Node.js and third-party notices.
-https://nodejs.org/dist/v24.24.0/
+Online artwork and videos are downloaded separately. The project's MIT
+license does not cover third-party art, video, trademarks or likenesses.
+
+Bundled runtime and third-party notices
+  Electron v45.8.2     LICENSE.electron
+  Chromium components  LICENSES.chromium.html
+  Node.js v24.24.0     resources/app/runtime/LICENSE
+  ws v8.23.4           resources/app/node_modules/ws/LICENSE
+
+Paths are relative to the directory containing AI ThemeStore.exe.

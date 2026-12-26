@@ -52,6 +52,23 @@
   --themestore-wash: 51%;
 }
 
+/* Preserve readable text even when a catalog palette targets the opposite mode. */
+:root.ai-themestore:not([data-themestore-theme="minimal-glass"], [data-themestore-theme="pink-future-city"], [data-themestore-theme="cyber-neon"]) {
+  --themestore-panel: color-mix(in srgb, white 90%, var(--themestore-palette-panel, #b8c6da));
+  --themestore-ink: #142032;
+  --themestore-accent: color-mix(in srgb, var(--themestore-palette-accent, #4390cd) 42%, #10202d);
+  --themestore-glow: var(--themestore-palette-secondary, #4586cd);
+  --themestore-wash: 68%;
+  --themestore-position: center;
+}
+
+:root.ai-themestore[data-themestore-shell="dark"]:not([data-themestore-theme="minimal-glass"], [data-themestore-theme="pink-future-city"], [data-themestore-theme="cyber-neon"]) {
+  --themestore-panel: color-mix(in srgb, #090e18 91%, var(--themestore-palette-panel, #344866));
+  --themestore-ink: #f6faff;
+  --themestore-accent: color-mix(in srgb, var(--themestore-palette-accent, #7bcfff) 48%, white);
+  --themestore-wash: 66%;
+}
+
 /* Align the image across the independently painted sidebar and workspace. */
 html.ai-themestore body,
 html.ai-themestore .themestore-sidebar,
@@ -65,6 +82,37 @@ html.ai-themestore main.themestore-main-surface {
 html.ai-themestore .themestore-sidebar {
   --themestore-veil: var(--themestore-glass);
   box-shadow: inset -1px 0 var(--themestore-line) !important;
+}
+
+/* The isolated body keeps the muted video above its poster and below all controls. */
+html.ai-themestore #ai-themestore-motion {
+  display: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+html.ai-themestore[data-themestore-media="video"] body {
+  isolation: isolate;
+}
+
+html.ai-themestore[data-themestore-media="video"] #ai-themestore-motion {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100vw;
+  height: 100vh;
+  object-fit: cover;
+  object-position: var(--themestore-position);
+}
+
+html.ai-themestore[data-themestore-media="video"] body > #root {
+  background: transparent !important;
+}
+
+html.ai-themestore[data-themestore-media="video"] .themestore-sidebar,
+html.ai-themestore[data-themestore-media="video"] main.themestore-main-surface {
+  background: linear-gradient(var(--themestore-veil), var(--themestore-veil)) !important;
 }
 
 html.ai-themestore .themestore-sidebar :is(nav, #app-shell-sidebar, [data-sidebar-navigation-root]),

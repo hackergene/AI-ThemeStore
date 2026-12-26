@@ -1,29 +1,88 @@
-((cssText, artDataUrl, resolveShell, version) => {
+((cssText, artDataUrl, resolveShell, version, motionDataUrl, palette) => {
   const STATE_KEY = "__AI_THEMESTORE_STATE__";
   const STYLE_ID = "ai-themestore-style";
   const CHROME_ID = "ai-themestore-chrome";
-  const theme = version.includes("+") ? version.split("+").at(-1) : "pink-future-city";
-  window.__AI_THEMESTORE_DISABLED__ = false;
-
-  const comma = artDataUrl.indexOf(",");
-  const binary = atob(artDataUrl.slice(comma + 1));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  const type = artDataUrl.startsWith("data:image/avif;") ? "image/avif" : "image/png";
-  const artUrl = URL.createObjectURL(new Blob([bytes], { type }));
-  const previous = window[STATE_KEY];
-  previous?.resizeObserver?.disconnect();
-  previous?.modeObserver?.disconnect();
-  if (previous?.observer) previous.observer.disconnect();
-  if (previous?.timer) clearInterval(previous.timer);
-  if (previous?.scheduler?.timeout) clearTimeout(previous.scheduler.timeout);
-  if (previous?.artUrl) URL.revokeObjectURL(previous.artUrl);
-  document.getElementById(CHROME_ID)?.remove();
-  const existingStyle = document.getElementById(STYLE_ID);
-  if (existingStyle) {
-    existingStyle.textContent = cssText;
-    existingStyle.dataset.themestoreVersion = version;
+  const VIDEO_ID = "ai-themestore-motion";
+  const theme = version.split("+").at(-1);
+  const objectUrl = (data) => {
+    const type = data.slice(5, data.indexOf(";"));
+    const binary = atob(data.slice(data.indexOf(",") + 1));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return URL.createObjectURL(new Blob([bytes], { type }));
+  };
+  const artUrl = objectUrl(artDataUrl);
+  let motionUrl = "";
+  try {
+    if (motionDataUrl) motionUrl = objectUrl(motionDataUrl);
+  } catch (error) {
+    URL.revokeObjectURL(artUrl);
+    throw error;
   }
+  window[STATE_KEY]?.cleanup?.();
+  window.__AI_THEMESTORE_DISABLED__ = false;
+  document.getElementById(CHROME_ID)?.remove();
+  document.getElementById(VIDEO_ID)?.remove();
+  const reducedMotion = motionUrl ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  let video = null;
+  const pauseForPoster = () => {
+    if (!video) return;
+    video.autoplay = false;
+    video.pause();
+    document.documentElement.dataset.themestoreMedia = "poster";
+  };
+  const removeVideo = () => {
+    if (!video) return;
+    pauseForPoster();
+    video.onplaying = video.onerror = null;
+    video.removeAttribute("src");
+    video.removeAttribute("poster");
+    video.load();
+    video.remove();
+    video = null;
+  };
+  const syncMotion = () => {
+    const root = document.documentElement;
+    if (!video) return;
+    if (document.hidden || reducedMotion.matches || video.error) {
+      pauseForPoster();
+      return;
+    }
+    video.autoplay = true;
+    if (video.paused) {
+      const active = video;
+      video.play().catch(() => {
+        if (video === active && video.paused) pauseForPoster();
+      });
+    }
+    if (!video.paused && video.readyState >= 2) root.dataset.themestoreMedia = "video";
+  };
+  const ensureMedia = (root) => {
+    if (!motionUrl) {
+      root.dataset.themestoreMedia = "poster";
+      return;
+    }
+    if (video?.parentElement !== document.body) {
+      removeVideo();
+      root.dataset.themestoreMedia = "poster";
+      video = document.createElement("video");
+      video.id = VIDEO_ID;
+      video.defaultMuted = true;
+      video.muted = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.disablePictureInPicture = true;
+      video.preload = "metadata";
+      video.poster = artUrl;
+      video.onplaying = syncMotion;
+      video.onerror = pauseForPoster;
+      video.setAttribute("aria-hidden", "true");
+      video.setAttribute("tabindex", "-1");
+      video.src = motionUrl;
+      document.body.appendChild(video);
+    }
+    syncMotion();
+  };
 
   const markers = [
     "themestore-main-surface", "themestore-sidebar", "themestore-composer",
@@ -61,6 +120,9 @@
   const clearSkinDom = () => {
     resizeObserver.disconnect();
     measured = null;
+    removeVideo();
+    for (const key of Object.keys(palette)) document.documentElement?.style.removeProperty(`--themestore-palette-${key}`);
+    delete document.documentElement?.dataset?.themestoreMedia;
     document.documentElement?.classList.remove("ai-themestore");
     document.documentElement?.style.removeProperty("--themestore-art");
     delete document.documentElement?.dataset?.themestoreTheme;
@@ -88,7 +150,8 @@
       measured = shellMain;
     }
     root.classList.add("ai-themestore");
-    if (root.dataset) root.dataset.themestoreTheme = theme;
+    root.dataset.themestoreTheme = theme;
+    for (const [key, color] of Object.entries(palette)) root.style.setProperty(`--themestore-palette-${key}`, color);
     syncAppearance();
     root.style.setProperty("--themestore-art", `url("${artUrl}")`);
 
@@ -103,6 +166,7 @@
       style.dataset.themestoreVersion = version;
     }
 
+    ensureMedia(root);
     sync("themestore-main-surface", shellMain);
     sync("themestore-sidebar", sidebar);
     sync("themestore-composer", composer);
@@ -126,7 +190,14 @@
   };
 
   const cleanup = () => {
+    if (window[STATE_KEY]?.cleanup !== cleanup) return false;
     window.__AI_THEMESTORE_DISABLED__ = true;
+    if (motionUrl) {
+      document.removeEventListener("visibilitychange", syncMotion);
+      reducedMotion.removeEventListener("change", syncMotion);
+      removeVideo();
+      URL.revokeObjectURL(motionUrl);
+    }
     clearSkinDom();
     const state = window[STATE_KEY];
     state?.observer?.disconnect();
@@ -158,8 +229,12 @@
       attributes: true, attributeFilter: ["class", "data-theme", "data-appearance", "data-color-mode"],
     });
   }
+  if (motionUrl) {
+    document.addEventListener("visibilitychange", syncMotion);
+    reducedMotion.addEventListener("change", syncMotion);
+  }
   const timer = setInterval(ensure, 5000);
-  window[STATE_KEY] = { ensure, cleanup, observer, resizeObserver, modeObserver, timer, scheduler, artUrl, version };
+  window[STATE_KEY] = { ensure, cleanup, observer, resizeObserver, modeObserver, timer, scheduler, artUrl, motionUrl, version };
   ensure();
   return { installed: true, version };
-})(__THEMESTORE_CSS_JSON__, __THEMESTORE_ART_JSON__, __THEMESTORE_SHELL__, __THEMESTORE_VERSION__)
+})(__THEMESTORE_CSS_JSON__, __THEMESTORE_ART_JSON__, __THEMESTORE_SHELL__, __THEMESTORE_VERSION__, __THEMESTORE_MOTION_JSON__, __THEMESTORE_PALETTE_JSON__)
