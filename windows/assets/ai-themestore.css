@@ -1,0 +1,162 @@
+/* Keep native foreground tokens and match the glass to the app's appearance. */
+:root.ai-themestore {
+  --themestore-panel: #fff8fa;
+  --themestore-ink: #33212b;
+  --themestore-accent: #ae3158;
+  --themestore-glow: #e95374;
+  --themestore-position: 68% center;
+  --themestore-wash: 52%;
+  --themestore-line: color-mix(in srgb, var(--themestore-accent) 22%, transparent);
+  --themestore-glass: color-mix(in srgb, var(--themestore-panel) 78%, transparent);
+  --themestore-tint: color-mix(in srgb, var(--themestore-glow) 14%, transparent);
+}
+
+:root.ai-themestore[data-themestore-theme="minimal-glass"] {
+  --themestore-panel: #f9fbf8;
+  --themestore-ink: #213435;
+  --themestore-accent: #276b68;
+  --themestore-glow: #5b9998;
+  --themestore-position: 70% center;
+  --themestore-wash: 42%;
+}
+
+:root.ai-themestore[data-themestore-theme="cyber-neon"] {
+  --themestore-panel: #eff7ff;
+  --themestore-ink: #101b3b;
+  --themestore-accent: #075a8c;
+  --themestore-glow: #5966ea;
+  --themestore-position: 72% center;
+  --themestore-wash: 76%;
+}
+
+:root.ai-themestore[data-themestore-shell="dark"] {
+  --themestore-panel: #21141d;
+  --themestore-ink: #fff4f7;
+  --themestore-accent: #ffb1c6;
+  --themestore-glow: #ff8fa8;
+  --themestore-wash: 79%;
+}
+
+:root.ai-themestore[data-themestore-shell="dark"][data-themestore-theme="minimal-glass"] {
+  --themestore-panel: #101e20;
+  --themestore-ink: #eefaf8;
+  --themestore-accent: #9edcd3;
+  --themestore-glow: #8fc8c2;
+}
+
+:root.ai-themestore[data-themestore-shell="dark"][data-themestore-theme="cyber-neon"] {
+  --themestore-panel: #081329;
+  --themestore-ink: #edf8ff;
+  --themestore-accent: #73f2ff;
+  --themestore-glow: #25d9ff;
+  --themestore-wash: 51%;
+}
+
+/* Align the image across the independently painted sidebar and workspace. */
+html.ai-themestore body,
+html.ai-themestore .themestore-sidebar,
+html.ai-themestore main.themestore-main-surface {
+  --themestore-veil: color-mix(in srgb, var(--themestore-panel) var(--themestore-wash), transparent);
+  background: linear-gradient(var(--themestore-veil), var(--themestore-veil)),
+    var(--themestore-art) var(--themestore-position) / cover fixed var(--themestore-panel) !important;
+  color: var(--themestore-ink) !important;
+}
+
+html.ai-themestore .themestore-sidebar {
+  --themestore-veil: var(--themestore-glass);
+  box-shadow: inset -1px 0 var(--themestore-line) !important;
+}
+
+html.ai-themestore .themestore-sidebar :is(nav, #app-shell-sidebar, [data-sidebar-navigation-root]),
+html.ai-themestore main.themestore-main-surface :is([role="main"], [data-app-shell-main-pane], .thread-scroll-container) {
+  background: transparent !important;
+}
+
+html.ai-themestore .themestore-sidebar button:hover,
+html.ai-themestore .themestore-sidebar [class~="bg-token-list-hover-background"],
+html.ai-themestore .themestore-sidebar [aria-current="page"] {
+  background: linear-gradient(105deg, var(--themestore-line), var(--themestore-tint)) !important;
+  box-shadow: inset 0 0 0 1px var(--themestore-line) !important;
+}
+
+/* Keep the drag region and titlebar dimensions, including floating task headers. */
+html.ai-themestore main.themestore-main-surface > header.app-header-tint,
+html.ai-themestore header[data-app-shell-titlebar] {
+  background: linear-gradient(105deg, var(--themestore-panel), var(--themestore-glass)) !important;
+  box-shadow: inset 0 -1px var(--themestore-line) !important;
+  backdrop-filter: blur(18px) !important;
+}
+
+#ai-themestore-chrome {
+  position: fixed;
+  z-index: 31;
+  pointer-events: none;
+  box-shadow: inset 0 1px var(--themestore-line);
+}
+
+/* Preserve native feed, Chat/Work, and legacy home layout. */
+html.ai-themestore .themestore-hero {
+  background: linear-gradient(105deg, var(--themestore-glass), var(--themestore-tint)) !important;
+  border-radius: 20px !important;
+  box-shadow: inset 0 0 0 1px var(--themestore-line) !important;
+  color: var(--themestore-ink) !important;
+}
+
+html.ai-themestore .themestore-home [class~="group/home-suggestions"] button,
+html.ai-themestore .themestore-composer {
+  background: linear-gradient(130deg, var(--themestore-glass), color-mix(in srgb, var(--themestore-panel) 67%, transparent)) !important;
+  box-shadow: inset 0 0 0 1px var(--themestore-line), 0 8px 26px rgba(16, 24, 38, .09) !important;
+  backdrop-filter: blur(18px) !important;
+  color: var(--themestore-ink) !important;
+}
+
+html.ai-themestore .themestore-composer {
+  border-radius: var(--composer-radius, 21px) !important;
+}
+
+html.ai-themestore .themestore-composer:focus-within {
+  box-shadow: inset 0 0 0 1px var(--themestore-accent), 0 7px 26px var(--themestore-tint) !important;
+}
+
+html.ai-themestore .themestore-home [class~="group/project-selector"] > button,
+html.ai-themestore .themestore-home [data-composer-utility-bar-scroll-area] [data-composer-navigation-target="workspace-project"] {
+  border-color: var(--themestore-line) !important;
+  background: var(--themestore-tint) !important;
+  color: var(--themestore-accent) !important;
+}
+
+html.ai-themestore .themestore-composer :is(.ProseMirror, [data-codex-composer="true"]),
+html.ai-themestore .themestore-composer [data-composer-input] :is([contenteditable="true"], textarea) {
+  color: var(--themestore-ink) !important;
+  caret-color: var(--themestore-accent) !important;
+}
+
+html.ai-themestore :is([data-app-shell-frame], [data-app-shell-surface-backing]),
+html.ai-themestore [data-app-shell-surface-backing]::before,
+html.ai-themestore [data-app-shell-surface-backing]::after,
+html.ai-themestore :is(.themestore-main-surface, [data-app-shell-frame]) :is(
+  [data-app-shell-fade],
+  [aria-hidden="true"][class*="--app-shell-content-fade"],
+  [class*="_MainContentTopFade_"],
+  [class^="MainContentTopFade-"],
+  [class*=" MainContentTopFade-"]
+),
+html.ai-themestore .themestore-main-surface
+  [data-thread-scroll-footer]:has([data-thread-composer-backdrop] [data-composer-body])::before,
+html.ai-themestore .themestore-main-surface
+  [data-thread-scroll-footer]:has([data-thread-composer-backdrop] [data-composer-body])::after,
+/* Newer builds paint the gradient one level above the native footer. Preserve both spacers. */
+html.ai-themestore .themestore-main-surface
+  .thread-scroll-container > div:has(> [data-thread-scroll-footer="true"])::before,
+html.ai-themestore .themestore-main-surface
+  .thread-scroll-container > div:has(> [data-thread-scroll-footer="true"])::after,
+html.ai-themestore .themestore-main-surface [data-thread-composer-backdrop],
+html.ai-themestore .themestore-composer :is([data-composer-layout], [data-composer-body], [data-composer-input-layout]) {
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+html.ai-themestore [data-app-shell-surface-backing]::after {
+  outline: none !important;
+}
